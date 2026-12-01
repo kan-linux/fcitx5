@@ -29,6 +29,7 @@ set(FCITX_UTILS_TEST
     testsemver
     testenviron
     testfdstreambuf
+    testmappedbuffer
     testcoroutine)
 
 if (WIN32)
@@ -50,6 +51,7 @@ endif()
 set(testdbus_LIBS Pthread::Pthread)
 set(testeventdispatcher_LIBS Pthread::Pthread)
 set(testevent_LIBS eventlooptests)
+set(testmappedbuffer_LIBS Pthread::Pthread)
 
 if (NOT WIN32)
 list(APPEND FCITX_UTILS_TEST testcustomeventloop)
@@ -105,7 +107,7 @@ foreach(TESTCASE ${FCITX_CONFIG_TEST})
 endforeach()
 
 set(testinputcontext_LIBS Fcitx5::Module::TestFrontend Fcitx5::Module::TestIM)
-set(testinstance_LIBS Fcitx5::Module::TestFrontend)
+set(testinstance_LIBS Fcitx5::Module::TestFrontend Fcitx5::Module::TestIM)
 set(testtempmode_LIBS Fcitx5::Module::TestFrontend Fcitx5::Module::TestIM)
 
 set(FCITX_CORE_TEST
@@ -128,6 +130,21 @@ foreach(TESTCASE ${FCITX_CORE_TEST})
     add_test(NAME ${TESTCASE}
              COMMAND ${TESTCASE} ${${TESTCASE}_ARGS})
 endforeach()
+
+if (ENABLE_X11 OR WAYLAND_FOUND)
+    add_executable(testcandidatemenuplacement testcandidatemenuplacement.cpp)
+    target_include_directories(testcandidatemenuplacement PRIVATE ../src/ui/classic)
+    target_link_libraries(testcandidatemenuplacement Fcitx5::Utils)
+    add_test(NAME testcandidatemenuplacement COMMAND testcandidatemenuplacement)
+endif()
+
+if (ENABLE_X11 OR WAYLAND_FOUND)
+    add_executable(testcandidatemenulayout testcandidatemenulayout.cpp
+        ../src/ui/classic/candidatemenulayout.cpp)
+    target_include_directories(testcandidatemenulayout PRIVATE ../src/ui/classic)
+    target_link_libraries(testcandidatemenulayout Fcitx5::Utils ${YOGA_TARGET})
+    add_test(NAME testcandidatemenulayout COMMAND testcandidatemenulayout)
+endif()
 
 add_dependencies(testaddon dummyaddon)
 add_dependencies(testinstance copy-addon testfrontend testim)

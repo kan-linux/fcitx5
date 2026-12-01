@@ -7,11 +7,14 @@
 #ifndef _FCITX_UI_CLASSIC_XCBINPUTWINDOW_H_
 #define _FCITX_UI_CLASSIC_XCBINPUTWINDOW_H_
 
+#include <cstddef>
+#include <memory>
 #include <xcb/xcb.h>
 #include <xcb/xproto.h>
 #include "fcitx-utils/rect.h"
 #include "fcitx/inputcontext.h"
 #include "inputwindow.h"
+#include "xcbcandidatemenu.h"
 #include "xcbui.h"
 #include "xcbwindow.h"
 
@@ -29,7 +32,12 @@ public:
 
     void updateDPI(InputContext *inputContext);
 
+protected:
+    bool setMenuCandidateIndex(int index) override;
+
 private:
+    bool showCandidateMenu(size_t candidateIndex, const Rect &anchor);
+    void clearCandidateMenu();
     void repaint();
     const Rect *getClosestScreen(const Rect &cursorRect) const;
     int calculatePositionX(const Rect &cursorRect,
@@ -38,6 +46,8 @@ private:
                            const Rect *closestScreen) const;
 
     xcb_atom_t atomBlur_;
+
+    std::unique_ptr<XCBCandidateMenu> candidateMenu_;
 };
 
 } // namespace fcitx::classicui

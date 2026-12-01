@@ -147,6 +147,7 @@ bool shouldSwitchIM(const CapabilityFlags &oldFlags,
            isInputMethodDisabled(newFlags, allowInputMethodForPassword);
 }
 
+#ifdef ENABLE_KEYBOARD
 // While key state in most case is same as xkb state, we'd still prefer to
 // sanitize the key state because there are private bits.
 uint32_t keyStatesToXkbMask(KeyStates states) {
@@ -169,6 +170,7 @@ uint32_t keyStatesToXkbMask(KeyStates states) {
     states = states.unset(KeyStates(0x1F00U));
     return static_cast<uint32_t>(states);
 }
+#endif
 
 } // namespace
 
@@ -966,14 +968,6 @@ Instance::Instance(int argc, char **argv) {
                     // Use mask from key if there is no global xkb state.
                     uint32_t mask =
                         keyStatesToXkbMask(keyEvent.origKey().states());
-                    // We just assume caps lock and num lock are lock mask to
-                    // exclude for all mods released, this should be good enough
-                    // for most of the case.
-                    if (KeyStates(mask)
-                            .unset(KeyState::CapsLock)
-                            .unset(KeyState::NumLock) == 0) {
-                        inputState->setModsAllReleased();
-                    }
                     KeyStates inferredLock(mask);
                     inferredLock &=
                         KeyStates{KeyState::CapsLock, KeyState::NumLock};
@@ -984,6 +978,19 @@ Instance::Instance(int argc, char **argv) {
                                     static_cast<uint32_t>(inferredLock);
                     } else {
                         depressed = mask;
+                    }
+                    // Like the global state branch, mark released only after
+                    // picking depressed, so the first released key takes the
+                    // client's mask. Otherwise a modifier that only came from
+                    // the mask (e.g. Control of the switching hotkey, pressed
+                    // before the custom state existed) is read back forever.
+                    // We just assume caps lock and num lock are lock mask to
+                    // exclude for all mods released, this should be good enough
+                    // for most of the case.
+                    if (KeyStates(mask)
+                            .unset(KeyState::CapsLock)
+                            .unset(KeyState::NumLock) == 0) {
+                        inputState->setModsAllReleased();
                     }
                     FCITX_KEYTRACE()
                         << "Update mask to customXkbState from key orig mask: "
@@ -1025,10 +1032,14 @@ Instance::Instance(int argc, char **argv) {
                              << " keycode: " << keyEvent.origKey().code()
                              << " program: " << ic->program();
 
-            if (keyEvent.isRelease()) {
-                return;
+            if (!keyEvent.isRelease() && !keyEvent.key().isModifier()) {
+                // Actively hide input method info when user type a key, since
+                // it is likely that user has seen the info and want to type
+                // something.
+                // But ignore key release or modifier key so there is less UI
+                // flicker when it is just left over key from switching.
+                inputState->hideInputMethodInfo();
             }
-            inputState->hideInputMethodInfo();
         }));
     d->eventWatchers_.emplace_back(
         watchEvent(EventType::InputContextKeyEvent,

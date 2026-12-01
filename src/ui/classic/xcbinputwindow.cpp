@@ -9,7 +9,9 @@
 #include <unistd.h>
 #include <algorithm>
 #include <climits>
+#include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <vector>
 #include <cairo.h>
 #include <xcb/xcb.h>
@@ -22,6 +24,7 @@
 #include "inputwindow.h"
 #include "theme.h"
 #include "xcb_public.h"
+#include "xcbcandidatemenu.h"
 #include "xcbui.h"
 #include "xcbwindow.h"
 
@@ -30,7 +33,32 @@ namespace fcitx::classicui {
 XCBInputWindow::XCBInputWindow(XCBUI *ui)
     : XCBWindow(ui), InputWindow(ui->parent()),
       atomBlur_(ui_->parent()->xcb()->call<IXCBModule::atom>(
-          ui_->displayName(), "_KDE_NET_WM_BLUR_BEHIND_REGION", false)) {}
+          ui_->displayName(), "_KDE_NET_WM_BLUR_BEHIND_REGION", false)),
+      candidateMenu_(std::make_unique<XCBCandidateMenu>(ui)) {
+    candidateMenu_->hidden().connect([this]() { clearCandidateMenu(); });
+}
+
+bool XCBInputWindow::setMenuCandidateIndex(int index) {
+    if (InputWindow::setMenuCandidateIndex(index)) {
+        repaint();
+        return true;
+    }
+    return false;
+}
+
+void XCBInputWindow::clearCandidateMenu() {
+    candidateMenu_->hide();
+    setMenuCandidateIndex(-1);
+}
+
+bool XCBInputWindow::showCandidateMenu(size_t candidateIndex,
+                                       const Rect &anchor) {
+    if (!candidateMenu_->show(inputContext_.get(), candidateIndex, anchor)) {
+        return false;
+    }
+    setMenuCandidateIndex(static_cast<int>(candidateIndex));
+    return true;
+}
 
 void XCBInputWindow::postCreateWindow() {
     if (ui_->ewmh()->_NET_WM_WINDOW_TYPE_COMBO &&
@@ -136,9 +164,7 @@ int XCBInputWindow::calculatePositionY(const Rect &cursorRect,
 
             // If after flip, top is out of the screen, we still prefer the top
             // edge to be always with in screen.
-            if (newY < closestScreen->top()) {
-                newY = closestScreen->top();
-            }
+            newY = std::max(newY, closestScreen->top());
         }
 
         y = newY;
@@ -165,6 +191,7 @@ void XCBInputWindow::updatePosition(InputContext *inputContext) {
                              XCB_CONFIG_WINDOW_STACK_MODE |
                                  XCB_CONFIG_WINDOW_X | XCB_CONFIG_WINDOW_Y,
                              &wc);
+    candidateMenu_->raise();
 }
 
 void XCBInputWindow::updateDPI(InputContext *inputContext) {
@@ -175,6 +202,7 @@ void XCBInputWindow::updateDPI(InputContext *inputContext) {
 
 void XCBInputWindow::update(InputContext *inputContext) {
     if (!wid_) {
+        clearCandidateMenu();
         return;
     }
     auto oldVisible = visible();
@@ -182,6 +210,7 @@ void XCBInputWindow::update(InputContext *inputContext) {
         updateDPI(inputContext);
     }
     auto [width, height] = InputWindow::update(inputContext);
+    clearCandidateMenu();
     if (!visible()) {
         if (oldVisible) {
             xcb_unmap_window(ui_->connection(), wid_);
@@ -255,7 +284,23 @@ bool XCBInputWindow::filterEvent(xcb_generic_event_t *event) {
         if (buttonPress->event != wid_) {
             break;
         }
-        if (buttonPress->detail == XCB_BUTTON_INDEX_1) {
+        if (buttonPress->detail == XCB_BUTTON_INDEX_3) {
+            if (candidateMenu_->visible()) {
+                clearCandidateMenu();
+            } else {
+                const int x = logicalFromPhysical(buttonPress->event_x);
+                const int y = logicalFromPhysical(buttonPress->event_y);
+                if (int idx = candidateIndexAt(x, y); idx >= 0) {
+                    const Rect anchor =
+                        physicalFromLogical(candidateRegions_[idx])
+                            .translated(
+                                buttonPress->root_x - buttonPress->event_x,
+                                buttonPress->root_y - buttonPress->event_y);
+                    showCandidateMenu(idx, anchor);
+                }
+            }
+        } else if (buttonPress->detail == XCB_BUTTON_INDEX_1) {
+            clearCandidateMenu();
             click(logicalFromPhysical(buttonPress->event_x),
                   logicalFromPhysical(buttonPress->event_y));
         } else if (buttonPress->detail == XCB_BUTTON_INDEX_4) {
